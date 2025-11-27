@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GD Clone Full</title>
+<style>
+  body { margin:0; font-family:sans-serif; background:#222; color:#fff; }
+  canvas { display:block; margin:0 auto; background:#111; }
+  #menu { text-align:center; margin:20px; }
+  button { margin:5px; padding:10px 20px; font-size:16px; cursor:pointer; }
+  #progressContainer { width: 80%; height: 20px; background: #444; margin: 10px auto; border-radius: 10px; overflow: hidden; }
+  #progressBar { width: 0%; height: 100%; background: #0f0; }
+  input[type="color"], input[type="text"] { margin:5px; padding:5px; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <button onclick="showScreen('play')">Play Level</button>
+  <button onclick="showScreen('create')">Level Creator</button>
+  <button onclick="showScreen('icon')">Icon Editor</button>
+</div>
+
+<div id="screens">
+  <div id="playScreen" style="display:none; text-align:center;">
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <div>
+      Mode:
+      <select id="gameMode">
+        <option>Normal</option>
+        <option>Double Speed</option>
+        <option>Gravity Flip</option>
+        <option>Invisible Obstacles</option>
+        <option>Random</option>
+      </select>
+      Length:
+      <select id="levelLength">
+        <option>Short</option>
+        <option>Medium</option>
+        <option>Long</option>
+        <option>XL</option>
+        <option>XXL</option>
+        <option>Endless</option>
+      </select>
+      Player Color: <input type="text" id="playerHex" value="#00ff00">
+    </div>
+    <div id="progressContainer"><div id="progressBar"></div></div>
+  </div>
+
+  <div id="createScreen" style="display:none; text-align:center;">
+    <h2>Level Creator (drag blocks to create)</h2>
+    <canvas id="creatorCanvas" width="800" height="400" style="background:#333;"></canvas>
+  </div>
+
+  <div id="iconScreen" style="display:none; text-align:center;">
+    <h2>Icon Editor</h2>
+    <canvas id="iconCanvas" width="200" height="200" style="background:#333;"></canvas>
+    <input type="color" id="iconColor" value="#00ff00">
+  </div>
+</div>
+
+<script>
+const screens = {
+  play: document.getElementById('playScreen'),
+  create: document.getElementById('createScreen'),
+  icon: document.getElementById('iconScreen')
+};
+
+function showScreen(name) {
+  for (let key in screens) screens[key].style.display = 'none';
+  screens[name].style.display = 'block';
+}
+
+/* --- GAME LOGIC --- */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let playerColor = document.getElementById('playerHex').value;
+let player = { x:50, y:300, size:20, vy:0, gravity:0.6, jumpPower:-12 };
+let obstacles = [];
+let jumpPads = [];
+let gravityPortals = [];
+let jumpOrbs = [];
+let progress = 0;
+let startTime;
+
+// Simplified 33 levels
+const levels = [
+  { difficulty:"Effortless", length:"Short" },
+  { difficulty:"Easy", length:"Short" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Hard", length:"Medium" },
+  { difficulty:"Hard", length:"Long" },
+  { difficulty:"Harder", length:"Long" },
+  { difficulty:"Insane", length:"XL" },
+  { difficulty:"Extreme", length:"XL" },
+  { difficulty:"Easy Demon", length:"XXL" },
+  { difficulty:"Medium Demon", length:"XXL" },
+  { difficulty:"Hard Demon", length:"XXL" },
+  { difficulty:"Insane Demon", length:"XXL" },
+  { difficulty:"Effortless", length:"Short" },
+  { difficulty:"Easy", length:"Short" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Hard", length:"Medium" },
+  { difficulty:"Harder", length:"Long" },
+  { difficulty:"Insane", length:"XL" },
+  { difficulty:"Extreme", length:"XL" },
+  { difficulty:"Easy Demon", length:"XXL" },
+  { difficulty:"Medium Demon", length:"XXL" },
+  { difficulty:"Hard Demon", length:"XXL" },
+  { difficulty:"Insane Demon", length:"XXL" },
+  { difficulty:"Effortless", length:"Short" },
+  { difficulty:"Easy", length:"Short" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Medium", length:"Medium" },
+  { difficulty:"Hard", length:"Medium" },
+  { difficulty:"Harder", length:"Long" },
+  { difficulty:"Insane", length:"XL" },
+  { difficulty:"Extreme", length:"XL" }
+];
+
+function resetGame() {
+  player.y = 300;
+  player.vy = 0;
+  obstacles = [];
+  jumpPads = [];
+  gravityPortals = [];
+  jumpOrbs = [];
+  progress = 0;
+  startTime = Date.now();
+  generateLevel();
+}
+
+function generateLevel() {
+  obstacles = [];
+  jumpPads = [];
+  gravityPortals = [];
+  jumpOrbs = [];
+  let mode = document.getElementById('levelLength').value;
+  let lengthMultiplier = 50;
+  if(mode==="Medium") lengthMultiplier = 100;
+  if(mode==="Long") lengthMultiplier = 150;
+  if(mode==="XL") lengthMultiplier = 200;
+  if(mode==="XXL") lengthMultiplier = 250;
+  if(mode==="Endless") lengthMultiplier = 999;
+  
+  for(let i=1;i<=lengthMultiplier;i++){
+    let type = Math.floor(Math.random()*4);
+    obstacles.push({x: i*150, y: 380, w: 20, h: 20});
+    if(type===1) jumpPads.push({x:i*150, y:380, size:15});
+    if(type===2) gravityPortals.push({x:i*150, y:300, size:15});
+    if(type===3) jumpOrbs.push({x:i*150, y:350, size:10});
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if(e.code==='Space') player.vy = player.jumpPower;
+});
+
+function update() {
+  // Gravity
+  player.vy += player.gravity;
+  player.y += player.vy;
+
+  // Floor collision
+  if(player.y>380) { player.y=380; player.vy=0; }
+
+  // Endless progress
+  let mode = document.getElementById('levelLength').value;
+  if(mode==='Endless'){
+    let timeAlive = (Date.now()-startTime)/1000;
+    let percent = Math.min(timeAlive/60*100,100);
+    document.getElementById('progressBar').style.width = percent + '%';
+  } else {
+    document.getElementById('progressBar').style.width = '0%';
+  }
+
+  // Scroll obstacles
+  obstacles.forEach(o=>o.x-=3);
+  jumpPads.forEach(j=>j.x-=3);
+  gravityPortals.forEach(g=>g.x-=3);
+  jumpOrbs.forEach(j=>j.x-=3);
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // Player
+  playerColor = document.getElementById('playerHex').value;
+  ctx.fillStyle = playerColor;
+  ctx.fillRect(player.x, player.y-player.size, player.size, player.size);
+  // Obstacles
+  ctx.fillStyle = '#f00';
+  obstacles.forEach(o=>ctx.fillRect(o.x, o.y-o.h, o.w, o.h));
+  // Jump Pads
+  ctx.fillStyle = '#0ff';
+  jumpPads.forEach(j=>ctx.fillRect(j.x, j.y-j.size, j.size, j.size));
+  // Gravity Portals
+  ctx.fillStyle = '#ff0';
+  gravityPortals.forEach(g=>ctx.fillRect(g.x, g.y-g.size, g.size, g.size));
+  // Jump Orbs
+  ctx.fillStyle = '#fff';
+  jumpOrbs.forEach(j=>ctx.fillRect(j.x, j.y-j.size, j.size, j.size));
+}
+
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+document.getElementById('gameMode').addEventListener('change', e=>{
+  let mode = e.target.value;
+  switch(mode){
+    case 'Double Speed': obstacles.forEach(o=>o.x*=2); break;
+    case 'Gravity Flip': player.gravity=-0.6; break;
+    case 'Invisible Obstacles': obstacles.forEach(o=>o.visible=false); break;
+    case 'Random': generateLevel(); break;
+    default: player.gravity=0.6; break;
+  }
+});
+
+resetGame();
+gameLoop();
+
+/* --- LEVEL CREATOR & ICON EDITOR --- */
+// Placeholder for now, can be expanded to allow drag-and-drop and color picking
+
+</script>
+</body>
+</html>
